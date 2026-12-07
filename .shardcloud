@@ -1,0 +1,6 @@
+DISPLAY_NAME=Hermes Agent
+DESCRIPTION=Self-improving AI agent by Nous Research — persistent memory, skills it writes itself, scheduled jobs and a browser workspace, reachable from Telegram, Discord, Slack and other messaging platforms.
+MEMORY=2048
+VERSION=3.13
+LANGUAGE=python
+CUSTOM_COMMAND=sh start.sh

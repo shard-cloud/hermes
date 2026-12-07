@@ -1,0 +1,75 @@
+#!/bin/sh
+set -e
+
+# Hermes Agent v0.23.6, pinned by commit. PyPI stops at 0.19.0 and ships no
+# browser UI, so this installs from the official installer instead.
+HERMES_COMMIT=a6d60eda2aa6d0bf59189a79647ca8e35600a141
+
+# Everything Hermes keeps (config, API keys, memory, skills, sessions, and its
+# own Python and Node) lives under $HOME. On the Python runtime that is /app,
+# the persistent volume, so a restart does not reinstall.
+export HOME=/app
+export HERMES_HOME=/app/.hermes
+export PATH="/app/.local/bin:$PATH"
+
+# The runtime image points PYTHONPATH at /app/.lib for pip --target installs.
+# Hermes runs its own Python and needs none of it.
+unset PYTHONPATH
+
+INSTALL_DIR="$HERMES_HOME/hermes-agent"
+
+# The browser UI is only served behind a sign-in, and the gateway refuses to
+# open it on a public address without one. Stop here with a clear message
+# instead of installing everything and then serving nothing.
+if [ -z "$HERMES_DASHBOARD_BASIC_AUTH_USERNAME" ] || [ -z "$HERMES_DASHBOARD_BASIC_AUTH_PASSWORD" ]; then
+  echo "HERMES_DASHBOARD_BASIC_AUTH_USERNAME and HERMES_DASHBOARD_BASIC_AUTH_PASSWORD must be set: they are the sign-in for the web UI." >&2
+  exit 1
+fi
+
+# Install on the first start, and again when this file pins another commit
+# (the browser UI below must match the installed version). The marker is
+# written last, so an interrupted install is retried on the next start.
+if [ "$(cat "$HERMES_HOME/.template-commit" 2>/dev/null)" != "$HERMES_COMMIT" ]; then
+  curl -fsSL "https://raw.githubusercontent.com/NousResearch/hermes-agent/$HERMES_COMMIT/scripts/install.sh" \
+    -o /tmp/hermes-install.sh
+  # No browser or computer-use driver: large, and not usable in this container.
+  bash /tmp/hermes-install.sh --non-interactive --skip-browser --skip-computer-use \
+    --commit "$HERMES_COMMIT" --dir "$INSTALL_DIR" --hermes-home "$HERMES_HOME"
+  echo "$HERMES_COMMIT" > "$HERMES_HOME/.template-commit"
+fi
+
+# The browser UI (Hermes calls it the Webapp) is a prebuilt bundle shipped
+# with this template. Building it needs between 2 and 3 GB of RAM (at 2 GB it
+# is OOM-killed), and this app only gets 2 GB. webapp-dist.tar.gz is the
+# dist-webapp folder from `hermes webapp --build-only` at the commit above,
+# built on a larger machine; rebuild it whenever HERMES_COMMIT changes.
+# HERMES_WEBAPP_DIST makes Hermes serve it as it is instead of building its own.
+export HERMES_WEBAPP_DIST=/app/webapp-dist
+rm -rf "$HERMES_WEBAPP_DIST"
+mkdir -p "$HERMES_WEBAPP_DIST"
+tar -xzf /app/webapp-dist.tar.gz -C "$HERMES_WEBAPP_DIST"
+
+# The gateway serves the browser UI on its own listener. Only 0.0.0.0:80 is
+# routed to the app, and that address needs the sign-in above. Idempotent, so
+# safe to run on every start.
+hermes config set webapp.enabled true
+hermes config set webapp.host 0.0.0.0
+hermes config set webapp.port 80
+
+# Behind the reverse proxy it only believes X-Forwarded-Proto/-For from
+# addresses it was told to trust. Private/CGNAT ranges cover common proxy
+# placements without needing the exact proxy IP.
+hermes config set dashboard.trusted_proxies \
+  '["10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","100.64.0.0/10"]'
+
+# PUBLIC_ORIGIN is resolved from the {DOMAIN} placeholder at deploy time (see
+# the app's env vars) to this app's public URL. The browser UI builds its
+# sign-in links from it.
+if [ -n "$PUBLIC_ORIGIN" ]; then
+  hermes config set webapp.public_url "$PUBLIC_ORIGIN"
+fi
+
+# --external-supervisor: the platform restarts the container when this exits,
+# so /restart and /update inside Hermes exit back to it instead of spawning a
+# detached replacement that would die with the container.
+exec hermes gateway run --external-supervisor
