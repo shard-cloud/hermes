@@ -43,28 +43,36 @@ if [ -n "$secret" ] && [ "${#secret}" -lt 16 ]; then
   unset HERMES_DASHBOARD_BASIC_AUTH_SECRET
 fi
 
-# Install on the first start, and again when this file pins another commit
-# (the browser UI below must match the installed version). The marker is
-# written last, so an interrupted install is retried on the next start.
-if [ "$(cat "$HERMES_HOME/.template-commit" 2>/dev/null)" != "$HERMES_COMMIT" ]; then
-  curl -fsSL "https://raw.githubusercontent.com/NousResearch/hermes-agent/$HERMES_COMMIT/scripts/install.sh" \
-    -o /tmp/hermes-install.sh
-  # No browser or computer-use driver: large, and not usable in this container.
-  bash /tmp/hermes-install.sh --non-interactive --skip-browser --skip-computer-use \
-    --commit "$HERMES_COMMIT" --dir "$INSTALL_DIR" --hermes-home "$HERMES_HOME"
-  echo "$HERMES_COMMIT" > "$HERMES_HOME/.template-commit"
-fi
-
 # The browser UI (Hermes calls it the Webapp) is a prebuilt bundle shipped
 # with this template. Building it needs between 2 and 3 GB of RAM (at 2 GB it
 # is OOM-killed), and this app only gets 2 GB. webapp-dist.tar.gz is the
 # dist-webapp folder from `hermes webapp --build-only` at the commit above,
 # built on a larger machine; rebuild it whenever HERMES_COMMIT changes.
 # HERMES_WEBAPP_DIST makes Hermes serve it as it is instead of building its own.
+# It is unpacked before the install below on purpose: the installer rebuilds
+# the Webapp whenever webapp.enabled is already set (any reinstall over an
+# existing volume) unless it finds this bundle, and that build is OOM-killed.
 export HERMES_WEBAPP_DIST=/app/webapp-dist
 rm -rf "$HERMES_WEBAPP_DIST"
 mkdir -p "$HERMES_WEBAPP_DIST"
 tar -xzf /app/webapp-dist.tar.gz -C "$HERMES_WEBAPP_DIST"
+
+# Install on the first start, and again when this file pins another commit
+# (the browser UI above must match the installed version). The marker is
+# written last, so an interrupted install is retried on the next start.
+if [ "$(cat "$HERMES_HOME/.template-commit" 2>/dev/null)" != "$HERMES_COMMIT" ]; then
+  curl -fsSL "https://raw.githubusercontent.com/NousResearch/hermes-agent/$HERMES_COMMIT/scripts/install.sh" \
+    -o /tmp/hermes-install.sh
+  # No browser or computer-use driver: large, and not usable in this container.
+  # The installer also builds Hermes's own dashboard (its "web UI"), which with
+  # the default settings peaks near 1.8 GB of RAM and, on top of the rest, gets
+  # the app OOM-killed at 2 GB. A 768 MB Node heap (512 MB fails) and one build
+  # thread bring it to about 1.1 GB; they apply to this command only.
+  NODE_OPTIONS=--max-old-space-size=768 RAYON_NUM_THREADS=1 \
+  bash /tmp/hermes-install.sh --non-interactive --skip-browser --skip-computer-use \
+    --commit "$HERMES_COMMIT" --dir "$INSTALL_DIR" --hermes-home "$HERMES_HOME"
+  echo "$HERMES_COMMIT" > "$HERMES_HOME/.template-commit"
+fi
 
 # The gateway serves the browser UI on its own listener. Only 0.0.0.0:80 is
 # routed to the app, and that address needs the sign-in above. Idempotent, so
