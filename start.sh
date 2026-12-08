@@ -74,12 +74,31 @@ if [ "$(cat "$HERMES_HOME/.template-commit" 2>/dev/null)" != "$HERMES_COMMIT" ];
   echo "$HERMES_COMMIT" > "$HERMES_HOME/.template-commit"
 fi
 
+# Claude Code CLI (`claude`), so `claude -p "..."` works in the app terminal and
+# Hermes's claude-code skill finds it. Installed once into /app/.local with the
+# runtime image's Node (about 410 MB on the volume; npm's own cache goes to /tmp
+# so it does not add another 190 MB). Pinned to the version tested with this
+# template; reinstalled only when missing or broken, so update it by hand with
+# `npm install -g --prefix /app/.local @anthropic-ai/claude-code@<version>`.
+# The app does not depend on it, so a failed install only prints a warning.
+CLAUDE_CLI_VERSION=2.1.337
+if ! "$HOME/.local/bin/claude" --version >/dev/null 2>&1; then
+  npm install -g --prefix "$HOME/.local" --cache /tmp/claude-npm-cache --no-fund --no-audit \
+    "@anthropic-ai/claude-code@$CLAUDE_CLI_VERSION" \
+    || echo "Could not install the Claude Code CLI; the app works without it." >&2
+  rm -rf /tmp/claude-npm-cache
+fi
+
 # The platform terminal runs each command as `/bin/sh -c` with the container's
 # own PATH, which has no /app/.local/bin and never reads the .bashrc/.profile
-# the installer edited, so a plain `hermes` is "not found" there. /usr/local/bin
-# is already on that PATH but is not on the volume, so link it on every start.
-ln -sf "$HOME/.local/bin/hermes" /usr/local/bin/hermes 2>/dev/null \
-  || echo "Could not link hermes into /usr/local/bin; in the terminal use /app/.local/bin/hermes." >&2
+# the installer edited, so a plain `hermes` or `claude` is "not found" there.
+# /usr/local/bin is already on that PATH but is not on the volume, so link them
+# on every start.
+for tool in hermes claude; do
+  [ -e "$HOME/.local/bin/$tool" ] || continue
+  ln -sf "$HOME/.local/bin/$tool" "/usr/local/bin/$tool" 2>/dev/null \
+    || echo "Could not link $tool into /usr/local/bin; in the terminal use /app/.local/bin/$tool." >&2
+done
 
 # The gateway serves the browser UI on its own listener. Only 0.0.0.0:80 is
 # routed to the app, and that address needs the sign-in above. Idempotent, so

@@ -54,6 +54,19 @@ Como só a porta 80 chega ao app, use canais em que o Hermes conecta de dentro
 para fora (Telegram, Discord, Slack em Socket Mode, WhatsApp pela bridge
 Baileys, Matrix). Veja as limitações na [introdução](01-intro.md).
 
+## 5. Comandos no terminal do app
+
+O terminal do painel reconhece `hermes` e `claude` (o Claude Code CLI, instalado
+na primeira inicialização: cerca de 410 MB a mais no disco). Ele roda cada
+comando isolado, sem terminal interativo (TTY) nem entrada de teclado, então:
+
+- use `claude -p "sua pergunta"`: o `claude` interativo e o
+  `claude setup-token` não funcionam ali;
+- para usar sua conta Claude, gere um token no seu computador com
+  `claude setup-token`, coloque-o na variável `CLAUDE_CODE_OAUTH_TOKEN` do app e
+  reinicie. Uma chave de API também funciona, sem prompt:
+  `hermes auth add anthropic --type api-key --api-key sk-ant-...`.
+
 ## Referências
 
 - [Documentação oficial do Hermes Agent](https://hermes-agent.nousresearch.com/docs/)
