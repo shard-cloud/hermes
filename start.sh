@@ -21,9 +21,26 @@ INSTALL_DIR="$HERMES_HOME/hermes-agent"
 # The browser UI is only served behind a sign-in, and the gateway refuses to
 # open it on a public address without one. Stop here with a clear message
 # instead of installing everything and then serving nothing.
-if [ -z "$HERMES_DASHBOARD_BASIC_AUTH_USERNAME" ] || [ -z "$HERMES_DASHBOARD_BASIC_AUTH_PASSWORD" ]; then
-  echo "HERMES_DASHBOARD_BASIC_AUTH_USERNAME and HERMES_DASHBOARD_BASIC_AUTH_PASSWORD must be set: they are the sign-in for the web UI." >&2
+#
+# Hermes strips whitespace from these values and treats a blank one as unset,
+# and a sign-in it cannot build is dropped without a word: the gateway then
+# only says "no auth providers are registered" and nothing listens on port 80.
+# So check them the way Hermes reads them.
+strip() { printf '%s' "$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
+
+if [ -z "$(strip "$HERMES_DASHBOARD_BASIC_AUTH_USERNAME")" ] || [ -z "$(strip "$HERMES_DASHBOARD_BASIC_AUTH_PASSWORD")" ]; then
+  echo "HERMES_DASHBOARD_BASIC_AUTH_USERNAME and HERMES_DASHBOARD_BASIC_AUTH_PASSWORD must be set and not blank: they are the sign-in for the web UI." >&2
   exit 1
+fi
+
+# The secret that signs the sign-in sessions needs at least 16 characters, and
+# with a shorter one Hermes drops the whole sign-in (the same silent failure).
+# Unset, it makes a random one at every start: the sign-in works and the
+# logins only end when the app restarts.
+secret=$(strip "$HERMES_DASHBOARD_BASIC_AUTH_SECRET")
+if [ -n "$secret" ] && [ "${#secret}" -lt 16 ]; then
+  echo "HERMES_DASHBOARD_BASIC_AUTH_SECRET has fewer than 16 characters, so it is ignored and logins end whenever the app restarts. Use a longer one, such as the output of 'openssl rand -base64 32'." >&2
+  unset HERMES_DASHBOARD_BASIC_AUTH_SECRET
 fi
 
 # Install on the first start, and again when this file pins another commit

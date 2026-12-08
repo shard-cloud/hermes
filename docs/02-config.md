@@ -14,11 +14,11 @@ do app (`/app/.hermes`). Antes de iniciar o app pela primeira vez, preencha:
 | ------------------------------------- | -------------------------------------------------------------------------- |
 | `HERMES_DASHBOARD_BASIC_AUTH_USERNAME` | Usuário do login do workspace web                                         |
 | `HERMES_DASHBOARD_BASIC_AUTH_PASSWORD` | Senha do login — **troque o valor padrão, trate como senha de root**      |
-| `HERMES_DASHBOARD_BASIC_AUTH_SECRET`   | Segredo que assina as sessões de login: mínimo 16 caracteres aleatórios (por exemplo, a saída de `openssl rand -base64 32`). Com ele, os logins sobrevivem a reinícios do app |
+| `HERMES_DASHBOARD_BASIC_AUTH_SECRET`   | Segredo que assina as sessões de login: mínimo 16 caracteres aleatórios (por exemplo, a saída de `openssl rand -base64 32`). Com ele, os logins sobrevivem a reinícios do app. Com menos de 16 caracteres ele é ignorado (há um aviso nos logs) e os logins acabam a cada reinício |
 | `PUBLIC_ORIGIN`                        | Já vem como `{DOMAIN}` — preenchido automaticamente com a URL pública do app. Usado nos links de login do workspace |
 
-O app **não inicia** se o usuário ou a senha estiverem vazios: o workspace
-web só abre protegido por login.
+O app **não inicia** se o usuário ou a senha estiverem vazios (ou só com
+espaços): o workspace web só abre protegido por login.
 
 ## 2. Primeira inicialização
 
