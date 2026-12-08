@@ -74,6 +74,13 @@ if [ "$(cat "$HERMES_HOME/.template-commit" 2>/dev/null)" != "$HERMES_COMMIT" ];
   echo "$HERMES_COMMIT" > "$HERMES_HOME/.template-commit"
 fi
 
+# The platform terminal runs each command as `/bin/sh -c` with the container's
+# own PATH, which has no /app/.local/bin and never reads the .bashrc/.profile
+# the installer edited, so a plain `hermes` is "not found" there. /usr/local/bin
+# is already on that PATH but is not on the volume, so link it on every start.
+ln -sf "$HOME/.local/bin/hermes" /usr/local/bin/hermes 2>/dev/null \
+  || echo "Could not link hermes into /usr/local/bin; in the terminal use /app/.local/bin/hermes." >&2
+
 # The gateway serves the browser UI on its own listener. Only 0.0.0.0:80 is
 # routed to the app, and that address needs the sign-in above. Idempotent, so
 # safe to run on every start.
