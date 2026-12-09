@@ -16,6 +16,12 @@ export PATH="/app/.local/bin:$PATH"
 # Hermes runs its own Python and needs none of it.
 unset PYTHONPATH
 
+# The runtime image sets DISPLAY=:99 but runs no X server. With it set, Hermes
+# opens sign-in links (connecting Claude, for one) in the image's Chrome, which
+# refuses to start as root ("Running as root without --no-sandbox is not
+# supported"). Without it Hermes only prints the link, as it does anyway.
+unset DISPLAY
+
 INSTALL_DIR="$HERMES_HOME/hermes-agent"
 
 # The browser UI is only served behind a sign-in, and the gateway refuses to
@@ -52,15 +58,34 @@ fi
 # It is unpacked before the install below on purpose: the installer rebuilds
 # the Webapp whenever webapp.enabled is already set (any reinstall over an
 # existing volume) unless it finds this bundle, and that build is OOM-killed.
+#
+# The app runs as root without CAP_DAC_OVERRIDE, so root can't delete files
+# in a folder it doesn't own. tar run as root keeps the archive's owner (the
+# uid of the machine that packed it) unless told not to, and the next start's
+# rm then fails with "Permission denied" and the app crash-loops. The chown
+# repairs volumes already unpacked that way (CAP_CHOWN is kept).
 export HERMES_WEBAPP_DIST=/app/webapp-dist
+if [ -d "$HERMES_WEBAPP_DIST" ]; then
+  chown -R "$(id -u):$(id -g)" "$HERMES_WEBAPP_DIST"
+fi
 rm -rf "$HERMES_WEBAPP_DIST"
 mkdir -p "$HERMES_WEBAPP_DIST"
-tar -xzf /app/webapp-dist.tar.gz -C "$HERMES_WEBAPP_DIST"
+tar --no-same-owner -xzf /app/webapp-dist.tar.gz -C "$HERMES_WEBAPP_DIST"
 
 # Install on the first start, and again when this file pins another commit
 # (the browser UI above must match the installed version). The marker is
 # written last, so an interrupted install is retried on the next start.
 if [ "$(cat "$HERMES_HOME/.template-commit" 2>/dev/null)" != "$HERMES_COMMIT" ]; then
+  # No marker at all means the first install never finished (this template has
+  # always written it), so the checkout is half-made. Rerun over it, the
+  # installer tries to `git stash` its changes and can stop there ("could not
+  # stash local changes"). It holds only code and Hermes's own Python and Node;
+  # the user's config, keys and data are elsewhere in $HERMES_HOME, so start it
+  # over. chown first: root can't delete what it doesn't own (see above).
+  if [ ! -f "$HERMES_HOME/.template-commit" ] && [ -d "$INSTALL_DIR" ]; then
+    chown -R "$(id -u):$(id -g)" "$INSTALL_DIR"
+    rm -rf "$INSTALL_DIR"
+  fi
   curl -fsSL "https://raw.githubusercontent.com/NousResearch/hermes-agent/$HERMES_COMMIT/scripts/install.sh" \
     -o /tmp/hermes-install.sh
   # No browser or computer-use driver: large, and not usable in this container.
