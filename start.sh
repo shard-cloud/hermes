@@ -117,12 +117,18 @@ fi
 # The platform terminal runs each command as `/bin/sh -c` with the container's
 # own PATH, which has no /app/.local/bin and never reads the .bashrc/.profile
 # the installer edited, so a plain `hermes` or `claude` is "not found" there.
-# /usr/local/bin is already on that PATH but is not on the volume, so link them
-# on every start.
+# /usr/local/bin is already on that PATH but is not on the volume, so put them
+# there on every start. Not as links: the terminal also keeps the image's
+# DISPLAY, so the small script drops it the way the `unset DISPLAY` above does
+# for the gateway (or `hermes auth add anthropic` opens Chrome, which refuses
+# to run as root). rm first: writing through an old link would overwrite the
+# real program.
 for tool in hermes claude; do
   [ -e "$HOME/.local/bin/$tool" ] || continue
-  ln -sf "$HOME/.local/bin/$tool" "/usr/local/bin/$tool" 2>/dev/null \
-    || echo "Could not link $tool into /usr/local/bin; in the terminal use /app/.local/bin/$tool." >&2
+  { rm -f "/usr/local/bin/$tool" \
+    && printf '#!/bin/sh\nunset DISPLAY\nexec %s "$@"\n' "$HOME/.local/bin/$tool" > "/usr/local/bin/$tool" \
+    && chmod 755 "/usr/local/bin/$tool"; } 2>/dev/null \
+    || echo "Could not add $tool to /usr/local/bin; in the terminal use /app/.local/bin/$tool." >&2
 done
 
 # The gateway serves the browser UI on its own listener. Only 0.0.0.0:80 is
